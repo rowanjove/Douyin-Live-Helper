@@ -2,7 +2,11 @@
 
 抖音直播间油猴脚本：梗库、弹幕交互、截图配文、福袋辅助、快捷键与观看设置。
 
-**[下载最新版](https://github.com/rowanjove/Douyin-Live-Helper/releases/latest)**，选择 ZIP 工具包，完整解压后双击 `生成直播间脚本.bat`。
+**[安装通用版油猴脚本](https://github.com/rowanjove/Douyin-Live-Helper/releases/latest/download/Douyin-Live-Helper.user.js)**
+
+先安装 Tampermonkey，打开上面的链接并确认安装。停用原来的单房间脚本，刷新直播间即可。通用版只识别纯数字房号，换房会切换设置、停止上一房间的定时任务，不需要再运行 BAT。收藏、快捷键及截图设置按房号隔离，同一浏览器同一房号沿用原有配置。安装前请阅读权限与功能说明。
+
+非数字房号或希望限定单个房间时，可从 [Releases](https://github.com/rowanjove/Douyin-Live-Helper/releases/latest) 下载 ZIP 工具包。
 
 ## 功能
 
@@ -25,7 +29,7 @@
 | --- | --- |
 | ![小窗截图设置](docs/screenshots/capture-settings.png) | ![窄屏界面](docs/screenshots/narrow-panel.png) |
 
-## 使用步骤
+## 可选的单房间版生成步骤
 
 1. 完整解压下载的 ZIP 文件。
 2. 在浏览器中打开目标直播间，复制地址栏中的完整网址。

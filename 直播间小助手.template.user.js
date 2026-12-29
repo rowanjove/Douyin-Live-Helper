@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         直播间小助手（直播间 {{LIVE_ROOM_ID}}）
 // @namespace    https://live.douyin.com/generic-live-helper/{{LIVE_ROOM_ID}}
-// @version      1.0.0
+// @version      1.1.0
 // @description  自定义抖音直播间：通用梗库、快捷弹幕、弹幕悬停交互、小窗截图加字配文、福袋嗅探预约、快捷键发弹幕、刷屏折叠过滤、画质记忆、干扰精简、全量配置备份与声明式 JSON 插件
 // @author       Live Helper Contributors
 // @match        https://live.douyin.com/*
@@ -57,6 +57,53 @@
     if (location.origin !== 'https://live.douyin.com') return;
     // 由生成工具填写。模板未配置时直接退出，不安装任何功能或路由监听。
     const TARGET_ROOM_ID = '{{LIVE_ROOM_ID}}';
+    if (TARGET_ROOM_ID === '*') {
+        if (window.__tmUniversalRoomV1) return;
+        window.__tmUniversalRoomV1 = true;
+        const page = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+        const restores = [];
+        const room = () => location.origin === 'https://live.douyin.com'
+            ? /^\/(\d{1,80})\/?$/.exec(location.pathname)?.[1] : undefined;
+        let active;
+        function route() {
+            const id = room();
+            if (active?.id === id) return;
+            const previous = active;
+            active = undefined;
+            previous?.stop?.();
+            if (!id) return;
+            // Bind every callback to one visit, including A -> B -> A.
+            const visit = { id };
+            active = visit;
+            visit.stop = startAssistant(toPageFunction, () => active === visit && room() === id, id, true);
+        }
+        for (const method of ['pushState', 'replaceState']) {
+            const original = page.history[method];
+            const wrapped = toPageFunction(function (...args) {
+                const result = original.apply(this, args);
+                route();
+                return result;
+            }, page);
+            try {
+                page.history[method] = wrapped;
+                restores.push(() => { if (page.history[method] === wrapped) page.history[method] = original; });
+            } catch (_) {}
+        }
+        function hide(e) {
+            if (e.persisted) return;
+            const previous = active;
+            active = undefined;
+            previous?.stop?.();
+            restores.forEach(restore => restore());
+            for (const name of ['popstate', 'pageshow', 'hashchange']) window.removeEventListener(name, route);
+            window.removeEventListener('pagehide', hide);
+            delete window.__tmUniversalRoomV1;
+        }
+        for (const name of ['popstate', 'pageshow', 'hashchange']) window.addEventListener(name, route);
+        window.addEventListener('pagehide', hide);
+        route();
+        return;
+    }
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(TARGET_ROOM_ID)) return;
     const entryMatches = () => location.pathname === '/' + TARGET_ROOM_ID || location.pathname === '/' + TARGET_ROOM_ID + '/';
     // 其他页面只装路由引导：不读取配置、不扫描 DOM、不创建 UI、不安装播放器/网络 Hook。
@@ -97,7 +144,7 @@
         window.addEventListener('pagehide', onHide);
     }
 
-})(function startAssistant(toPageFunction, entryMatches, roomId) {
+})(function startAssistant(toPageFunction, entryMatches, roomId, universal) {
     'use strict';
     // 必须在读取存储和安装功能 Hook 前校验完整路径，拒绝房号前缀和子路径。
     if (!entryMatches()) return;
@@ -940,6 +987,7 @@
     // 弹幕悬停模式依赖平台内部回退机制；设置变化可能需要刷新播放器。
     // ==========================================
     function installSpaRouteWatcher() {
+        if (universal) return;
         try {
             const page = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
             if (page.__tmSpaWatcherV2) return;
@@ -6171,10 +6219,11 @@
         }
     }
 
-    window.addEventListener('tm-lottery-sniff', (e) => {
+    function onLotterySniff(e) {
         if (!isTargetRoom() || !lotteryConfig.enabled) return;
         extractLotteryFromPayload(e?.detail?.data);
-    });
+    }
+    window.addEventListener('tm-lottery-sniff', onLotterySniff);
 
     // ==========================================
     // 7C. 个人网名 / 粉丝灯牌 / 在线20分钟状态条
@@ -6624,14 +6673,15 @@
         nextFanRefreshAtMs = 0;
     }
 
-    window.addEventListener('tm-fan-sniff', (e) => {
+    function onFanSniff(e) {
         if (!isTargetRoom()) return;
         const updated = extractFanStatusFromPayload(e?.detail?.data, e?.detail?.url || '');
         if (updated) {
             saveFanState(true);
             renderFanBar();
         }
-    });
+    }
+    window.addEventListener('tm-fan-sniff', onFanSniff);
 
     // 干扰动画精简 & 画质记忆锁定
     function applyCleanModeClasses() {
@@ -8906,7 +8956,11 @@
         if (lastRoomActive) deactivateOnRoomExit();
         lastRoomActive = false;
         if (!e?.persisted) {
-            try { (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).__tmSpaWatcherV2?.restore(); } catch (_) {}
+            if (!universal) {
+                try { (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).__tmSpaWatcherV2?.restore(); } catch (_) {}
+            }
+            window.removeEventListener('tm-lottery-sniff', onLotterySniff);
+            window.removeEventListener('tm-fan-sniff', onFanSniff);
             window.removeEventListener('tm-locationchange', syncRoom);
             window.removeEventListener('popstate', syncRoom);
             window.removeEventListener('hashchange', syncRoom);
@@ -8963,5 +9017,15 @@
     }
 
     scheduleInit();
+    return () => {
+        stopBootstrapWatchers();
+        onPageHide({ persisted: false });
+        restoreMainWorldTransferHook();
+        restoreMainWorldLotterySniffer();
+        for (const id of ['tm-danmu-ball', 'tm-danmu-panel', 'tm-shot-panel', 'tm-danmu-actions',
+            'tm-danmu-highlight-box', 'tm-toast', 'tm-shot-frame', 'tm-danmu-styles', 'tm-plugin-styles']) {
+            document.getElementById(id)?.remove();
+        }
+    };
 
 });
